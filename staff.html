@@ -72,7 +72,7 @@
         <div class="relative flex-1">
           <i data-lucide="search" class="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
           <input type="text" id="staff-search-input" oninput="renderStaffView()"
-            placeholder="Cari nama produk, chipset, atau spesifikasi untuk cek harga & stok..."
+            placeholder="Cari kode SKU, nama produk, chipset, atau spesifikasi..."
             class="w-full pl-10 pr-4 py-2.5 rounded-xl bg-[#f5f5f7] border border-gray-200 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-[#C62828]" />
         </div>
         <div class="flex items-center gap-2">
@@ -121,7 +121,7 @@
         <table class="w-full text-left border-collapse">
           <thead>
             <tr class="bg-[#f5f5f7] text-[11px] font-bold uppercase text-gray-600 border-b border-gray-200">
-              <th class="py-3 px-4">ID</th>
+              <th class="py-3 px-4">SKU</th>
               <th class="py-3 px-4">Produk</th>
               <th class="py-3 px-4">Kategori</th>
               <th class="py-3 px-4">Spesifikasi Utama</th>
@@ -252,7 +252,7 @@
       const q = (document.getElementById('staff-search-input')?.value || '').trim().toLowerCase();
       const filtered = avail.filter(p => {
         const matchCat = selectedCategory === 'Semua' || (p.category || '').toLowerCase() === selectedCategory.toLowerCase();
-        const matchQuery = !q || `${p.id} ${p.name} ${p.category} ${p.chip} ${p.display} ${p.features}`.toLowerCase().includes(q);
+        const matchQuery = !q || `${p.sku || p.id} ${p.name} ${p.category} ${p.chip} ${p.display} ${p.features}`.toLowerCase().includes(q);
         return matchCat && matchQuery;
       });
 
@@ -267,15 +267,16 @@
       }
 
       mobileCards.innerHTML = filtered.map(p => {
+        const skuCode = p.sku || p.SKU || p.id || '-';
         const stockQty = parseStockNumber(p.stock ?? p.Stock);
         const priceStr = formatRupiah(p.price ?? p.harga);
-        const copySummary = `[${p.id}] ${p.name} — Harga: ${priceStr} (Stok Ready: ${stockQty} unit) | Spek: ${p.chip || p.display}`;
+        const copySummary = `[${skuCode}] ${p.name} — Harga: ${priceStr} (Stok Ready: ${stockQty} unit) | Spek: ${p.chip || p.display}`;
         return `
           <div class="p-4 space-y-2.5">
             <div class="flex items-start justify-between gap-2">
               <div class="min-w-0">
                 <div class="flex items-center gap-1.5 flex-wrap">
-                  <span class="px-2 py-0.5 rounded-md bg-gray-100 text-gray-700 font-mono text-[10px] font-semibold">ID: ${p.id}</span>
+                  <span class="px-2 py-0.5 rounded-md bg-gray-100 text-gray-700 font-mono text-[10px] font-semibold">SKU: ${skuCode}</span>
                   <span class="inline-block px-2 py-0.5 rounded-md bg-red-50 text-[#C62828] text-[10px] font-bold uppercase">${p.category}</span>
                 </div>
                 <h4 class="text-sm font-bold text-[#1d1d1f] leading-snug mt-1">${p.name}</h4>
@@ -295,12 +296,13 @@
       }).join('');
 
       tbody.innerHTML = filtered.map(p => {
+        const skuCode = p.sku || p.SKU || p.id || '-';
         const stockQty = parseStockNumber(p.stock ?? p.Stock);
         const priceStr = formatRupiah(p.price ?? p.harga);
-        const copySummary = `[${p.id}] ${p.name} — Harga: ${priceStr} (Stok Ready: ${stockQty} unit) | Spek: ${p.chip || p.display}`;
+        const copySummary = `[${skuCode}] ${p.name} — Harga: ${priceStr} (Stok Ready: ${stockQty} unit) | Spek: ${p.chip || p.display}`;
         return `
           <tr class="hover:bg-gray-50">
-            <td class="py-3 px-4 font-mono text-xs text-gray-500 whitespace-nowrap">${p.id}</td>
+            <td class="py-3 px-4 font-mono text-xs text-gray-600 font-semibold whitespace-nowrap">${skuCode}</td>
             <td class="py-3 px-4 font-bold text-[#1d1d1f]">${p.name}</td>
             <td class="py-3 px-4"><span class="px-2 py-0.5 rounded-md bg-red-50 text-[#C62828] text-[11px] font-bold">${p.category}</span></td>
             <td class="py-3 px-4 text-xs text-gray-600 max-w-xs truncate">${p.chip || p.display || '-'}</td>
@@ -432,11 +434,13 @@ Aturan wajib:
         answerEl.innerHTML = `<span class="inline-block mb-1 px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-semibold">✨ Dijawab oleh Gemini 3 Flash (${usedModel})</span><br/><strong>Saran AI Staf:</strong> ${advice}`;
         cardsEl.innerHTML = recs.map(r => {
           const p = r.product;
+          const skuCode = p.sku || p.SKU || p.id || '-';
           const priceStr = formatRupiah(p.price ?? p.harga);
           const stk = parseStockNumber(p.stock ?? p.Stock);
           return `
             <div class="p-3 rounded-2xl bg-[#f5f5f7] border border-gray-200 space-y-1">
-              <div class="flex items-center justify-between">
+              <div class="flex items-center justify-between gap-1">
+                <span class="px-1.5 py-0.5 rounded bg-white border border-gray-200 font-mono text-[10px] font-semibold text-gray-600">SKU: ${skuCode}</span>
                 <span class="text-[10px] font-bold uppercase text-[#C62828]">${p.category}</span>
                 <span class="text-[10px] font-bold text-emerald-700">Stok: ${stk}</span>
               </div>
