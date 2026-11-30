@@ -113,8 +113,12 @@
         </div>
 
         <form id="product-form" onsubmit="handleSaveProduct(event)" class="space-y-3.5">
-          <input type="hidden" id="prod-id" />
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+          <input type="hidden" id="prod-original-id" />
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+            <div>
+              <label class="block text-xs font-semibold text-gray-700 mb-1">SKU / ID Barang *</label>
+              <input type="text" id="prod-sku" placeholder="Contoh: MHD-IP17-256" class="w-full px-3.5 py-2 rounded-xl border border-gray-300 font-mono text-sm" />
+            </div>
             <div>
               <label class="block text-xs font-semibold text-gray-700 mb-1">Nama Produk *</label>
               <input type="text" id="prod-name" required class="w-full px-3.5 py-2 rounded-xl border border-gray-300 text-sm" />
@@ -199,7 +203,7 @@
       <div class="lg:col-span-5 bg-white rounded-3xl p-6 shadow-sm border border-gray-200 flex flex-col">
         <div class="flex items-center justify-between border-b border-gray-100 pb-3 mb-3">
           <h3 class="text-base font-bold">Semua Produk (<span id="catalog-count">0</span>)</h3>
-          <input type="text" id="admin-search" oninput="renderAdminList()" placeholder="Cari produk..." class="px-3 py-1.5 rounded-xl border border-gray-300 text-xs w-40" />
+          <input type="text" id="admin-search" oninput="renderAdminList()" placeholder="Cari SKU / produk..." class="px-3 py-1.5 rounded-xl border border-gray-300 text-xs w-40" />
         </div>
         <div id="admin-product-list" class="space-y-2.5 overflow-y-auto max-h-[680px] pr-1"></div>
       </div>
@@ -275,26 +279,28 @@
 
     function renderAdminList() {
       const q = (document.getElementById('admin-search')?.value || '').toLowerCase();
-      const filtered = products.filter(p => `${p.name} ${p.category}`.toLowerCase().includes(q));
+      const filtered = products.filter(p => `${p.sku || p.id} ${p.name} ${p.category}`.toLowerCase().includes(q));
       document.getElementById('catalog-count').textContent = products.length;
       document.getElementById('admin-product-list').innerHTML = filtered.map(p => {
+        const skuVal = p.sku || p.SKU || p.id || '-';
         const stock = Number(p.stock ?? p.Stock ?? 0);
         const price = Number(p.price ?? p.harga ?? 0);
         return `
           <div class="flex items-center justify-between gap-2 p-3 rounded-2xl bg-[#f5f5f7] border border-gray-200">
             <div class="min-w-0">
-              <div class="flex items-center gap-1.5">
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <span class="px-1.5 py-0.5 rounded bg-white border border-gray-300 font-mono text-[10px] font-semibold text-gray-700">${skuVal}</span>
                 <span class="text-[10px] font-bold uppercase text-[#C62828]">${p.category}</span>
                 <span class="px-1.5 py-0.5 rounded text-[10px] font-bold ${stock > 0 ? 'bg-emerald-100 text-emerald-800' : 'bg-gray-200 text-gray-600'}">
                   Stok: ${stock}
                 </span>
               </div>
-              <p class="text-xs font-bold text-[#1d1d1f] truncate">${p.name}</p>
+              <p class="text-xs font-bold text-[#1d1d1f] truncate mt-0.5">${p.name}</p>
               <p class="text-[11px] font-semibold text-emerald-700">Rp ${price.toLocaleString('id-ID')}</p>
             </div>
             <div class="flex items-center gap-1.5 flex-shrink-0">
-              <button type="button" onclick="editProduct('${p.id}')" class="px-2.5 py-1.5 rounded-lg bg-white hover:bg-gray-100 border border-gray-300 text-[11px] font-semibold">Edit</button>
-              <button type="button" onclick="deleteProduct('${p.id}')" class="px-2.5 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 border border-red-200 text-[11px] font-semibold text-[#C62828]">Hapus</button>
+              <button type="button" onclick="editProduct('${String(p.id).replace(/'/g, "\\'")}')" class="px-2.5 py-1.5 rounded-lg bg-white hover:bg-gray-100 border border-gray-300 text-[11px] font-semibold">Edit</button>
+              <button type="button" onclick="deleteProduct('${String(p.id).replace(/'/g, "\\'")}')" class="px-2.5 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 border border-red-200 text-[11px] font-semibold text-[#C62828]">Hapus</button>
             </div>
           </div>
         `;
@@ -303,12 +309,14 @@
 
     async function handleSaveProduct(e) {
       e.preventDefault();
-      const existingId = document.getElementById('prod-id').value.trim();
+      const originalId = document.getElementById('prod-original-id').value.trim();
+      const customSku = document.getElementById('prod-sku').value.trim();
       const name = document.getElementById('prod-name').value.trim();
-      const id = existingId || `${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${Date.now().toString(36)}`;
+      const id = customSku || originalId || `${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${Date.now().toString(36)}`;
 
       const obj = {
         id,
+        sku: customSku || id,
         name,
         category: document.getElementById('prod-category').value.trim() || 'iPhone',
         price: Number(document.getElementById('prod-price').value || 0),
@@ -325,21 +333,23 @@
         source: ''
       };
 
-      const idx = products.findIndex(p => p.id === id);
+      const lookupId = originalId || id;
+      const idx = products.findIndex(p => String(p.id) === String(lookupId));
       if (idx !== -1) products[idx] = obj;
       else products.unshift(obj);
 
       resetForm();
       renderAdminList();
       updateCategorySuggestions();
-      await postToCloud({ action: 'upsert', product: obj });
-      showToast(`Produk "${obj.name}" (Stok: ${obj.stock}) tersimpan!`, 'success');
+      await postToCloud({ action: 'upsert', originalId: lookupId, product: obj });
+      showToast(`Produk [${obj.sku}] "${obj.name}" (Stok: ${obj.stock}) tersimpan!`, 'success');
     }
 
     function editProduct(id) {
-      const p = products.find(x => x.id === id);
+      const p = products.find(x => String(x.id) === String(id));
       if (!p) return;
-      document.getElementById('prod-id').value = p.id;
+      document.getElementById('prod-original-id').value = p.id;
+      document.getElementById('prod-sku').value = p.sku || p.SKU || p.id || '';
       document.getElementById('prod-name').value = p.name || '';
       document.getElementById('prod-category').value = p.category || '';
       document.getElementById('prod-price').value = Number(p.price ?? p.harga ?? 0);
@@ -360,13 +370,13 @@
 
     function resetForm() {
       document.getElementById('product-form').reset();
-      document.getElementById('prod-id').value = '';
+      document.getElementById('prod-original-id').value = '';
       document.getElementById('form-title').textContent = 'Tambah / Edit Produk';
       document.getElementById('btn-cancel-edit').classList.add('hidden');
     }
 
     async function deleteProduct(id) {
-      products = products.filter(p => p.id !== id);
+      products = products.filter(p => String(p.id) !== String(id));
       renderAdminList();
       await postToCloud({ action: 'delete', id });
       showToast('Produk dihapus dari Cloud.', 'info');
@@ -381,7 +391,7 @@
       }]).map(p => {
         const stk = Number(p.stock ?? p.Stock ?? 0);
         return {
-          id: p.id,
+          id: p.sku || p.id,
           name: p.name,
           category: p.category,
           harga: Number(p.price ?? p.harga ?? 0) || '',
@@ -414,8 +424,9 @@
         const imported = rows.map((r, i) => {
           const hasPrice = r.harga !== undefined && String(r.harga).trim() !== '' || r.Harga !== undefined && String(r.Harga).trim() !== '' || r.price !== undefined && String(r.price).trim() !== '';
           const hasStock = r.Stock !== undefined && String(r.Stock).trim() !== '' || r.stock !== undefined && String(r.stock).trim() !== '' || r.Stok !== undefined && String(r.Stok).trim() !== '';
+          const customSku = String(r.SKU ?? r.sku ?? r.id ?? r.ID ?? '').trim();
           return {
-            rawId: String(r.id || '').trim(),
+            rawId: customSku,
             name: String(r.name || r['Nama Produk'] || '').trim(),
             category: String(r.category || r['Kategori'] || '').trim(),
             hasPrice,
@@ -443,14 +454,17 @@
 
           imported.forEach(item => {
             const existingIdx = products.findIndex(p =>
-              (item.rawId && String(p.id).trim() === item.rawId) ||
+              (item.rawId && String(p.id).trim().toLowerCase() === item.rawId.toLowerCase()) ||
               String(p.name || '').trim().toLowerCase() === item.name.toLowerCase()
             );
 
             if (existingIdx !== -1) {
               const old = products[existingIdx];
+              const finalSku = item.rawId || old.sku || old.id;
               const merged = {
                 ...old,
+                id: finalSku,
+                sku: finalSku,
                 name: item.name || old.name,
                 category: item.category || old.category || 'iPhone',
                 price: item.hasPrice ? item.price : (Number(old.price ?? old.harga ?? 0) || 0),
@@ -470,8 +484,10 @@
               upsertedItems.push(merged);
               updatedCount++;
             } else {
+              const generatedSku = item.rawId || `${item.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${Date.now().toString(36)}-${item.idx}`;
               const created = {
-                id: item.rawId || `${item.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${Date.now().toString(36)}-${item.idx}`,
+                id: generatedSku,
+                sku: generatedSku,
                 name: item.name,
                 category: item.category || 'iPhone',
                 price: item.price,
