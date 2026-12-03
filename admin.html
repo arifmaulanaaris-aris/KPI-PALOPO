@@ -11,6 +11,7 @@
   <script src="https://unpkg.com/lucide@latest"></script>
   <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
   <style>
     body { font-family: 'Inter', sans-serif; background-color: #f5f5f7; color: #1d1d1f; }
   </style>
@@ -256,11 +257,33 @@
 
       <!-- Daftar Produk -->
       <div class="lg:col-span-5 bg-white rounded-3xl p-6 shadow-sm border border-gray-200 flex flex-col">
-        <div class="flex items-center justify-between border-b border-gray-100 pb-3 mb-3">
+        <div class="flex items-center justify-between border-b border-gray-100 pb-3 mb-2.5 gap-2">
           <h3 class="text-base font-bold">Semua Produk (<span id="catalog-count">0</span>)</h3>
           <input type="text" id="admin-search" oninput="renderAdminList()" placeholder="Cari SKU / produk..." class="px-3 py-1.5 rounded-xl border border-gray-300 text-xs w-40" />
         </div>
-        <div id="admin-product-list" class="space-y-2.5 overflow-y-auto max-h-[680px] pr-1"></div>
+
+        <!-- Bilah Aksi Massal QR Code -->
+        <div class="bg-[#f5f5f7] p-2.5 rounded-2xl border border-gray-200 mb-3 space-y-2">
+          <div class="flex items-center justify-between gap-2 text-[11px]">
+            <label class="inline-flex items-center gap-1.5 font-semibold text-gray-700 cursor-pointer">
+              <input type="checkbox" id="select-all-visible-qr" onchange="toggleSelectAllVisible(this.checked)" class="rounded text-[#C62828] focus:ring-[#C62828]" />
+              <span>Pilih Semua Tampil (<span id="selected-qr-count">0</span> dipilih)</span>
+            </label>
+            <button type="button" onclick="selectReadyStockQr()" class="text-[#C62828] font-bold hover:underline">Pilih Ready Stock</button>
+          </div>
+          <div class="flex gap-1.5">
+            <button type="button" onclick="printBulkQrSheet()" class="w-1/2 py-2 px-2.5 rounded-xl bg-[#1d1d1f] hover:bg-black text-white text-[11px] font-semibold inline-flex items-center justify-center gap-1">
+              <i data-lucide="printer" class="w-3.5 h-3.5 text-amber-400"></i>
+              <span>Cetak Lembar QR</span>
+            </button>
+            <button type="button" onclick="downloadBulkQrZip()" id="btn-bulk-zip" class="w-1/2 py-2 px-2.5 rounded-xl bg-[#C62828] hover:bg-[#a61c1c] text-white text-[11px] font-semibold inline-flex items-center justify-center gap-1">
+              <i data-lucide="archive" class="w-3.5 h-3.5"></i>
+              <span>Download ZIP (.PNG)</span>
+            </button>
+          </div>
+        </div>
+
+        <div id="admin-product-list" class="space-y-2.5 overflow-y-auto max-h-[640px] pr-1"></div>
       </div>
     </div>
   </main>
@@ -269,6 +292,7 @@
     const PERMANENT_APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbynSBQ0DYihlIqREK6SB-m-9d1x9bU81Bb5XCRQOFdKtHzffGw4LTw-RrXZ2ijC01Z5UQ/exec';
     let products = [];
     let adminPin = '2026';
+    let selectedQrIds = new Set();
 
     window.addEventListener('DOMContentLoaded', async () => {
       if (typeof lucide !== 'undefined') lucide.createIcons();
@@ -336,22 +360,28 @@
       const q = (document.getElementById('admin-search')?.value || '').toLowerCase();
       const filtered = products.filter(p => `${p.sku || p.id} ${p.name} ${p.category}`.toLowerCase().includes(q));
       document.getElementById('catalog-count').textContent = products.length;
+      updateBulkQrCount();
       document.getElementById('admin-product-list').innerHTML = filtered.map(p => {
         const skuVal = p.sku || p.SKU || p.id || '-';
         const stock = Number(p.stock ?? p.Stock ?? 0);
         const price = Number(p.price ?? p.harga ?? 0);
+        const isChecked = selectedQrIds.has(String(p.id));
         return `
-          <div class="flex items-center justify-between gap-2 p-3 rounded-2xl bg-[#f5f5f7] border border-gray-200">
-            <div class="min-w-0">
-              <div class="flex items-center gap-1.5 flex-wrap">
-                <span class="px-1.5 py-0.5 rounded bg-white border border-gray-300 font-mono text-[10px] font-semibold text-gray-700">${skuVal}</span>
-                <span class="text-[10px] font-bold uppercase text-[#C62828]">${p.category}</span>
-                <span class="px-1.5 py-0.5 rounded text-[10px] font-bold ${stock > 0 ? 'bg-emerald-100 text-emerald-800' : 'bg-gray-200 text-gray-600'}">
-                  Stok: ${stock}
-                </span>
+          <div class="flex items-center justify-between gap-2 p-3 rounded-2xl bg-[#f5f5f7] border ${isChecked ? 'border-[#C62828] bg-red-50/30' : 'border-gray-200'}">
+            <div class="flex items-start gap-2.5 min-w-0">
+              <input type="checkbox" ${isChecked ? 'checked' : ''} onchange="toggleQrSelection('${String(p.id).replace(/'/g, "\\'")}', this.checked)"
+                class="mt-1 rounded text-[#C62828] focus:ring-[#C62828] cursor-pointer flex-shrink-0" />
+              <div class="min-w-0">
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <span class="px-1.5 py-0.5 rounded bg-white border border-gray-300 font-mono text-[10px] font-semibold text-gray-700">${skuVal}</span>
+                  <span class="text-[10px] font-bold uppercase text-[#C62828]">${p.category}</span>
+                  <span class="px-1.5 py-0.5 rounded text-[10px] font-bold ${stock > 0 ? 'bg-emerald-100 text-emerald-800' : 'bg-gray-200 text-gray-600'}">
+                    Stok: ${stock}
+                  </span>
+                </div>
+                <p class="text-xs font-bold text-[#1d1d1f] truncate mt-0.5">${p.name}</p>
+                <p class="text-[11px] font-semibold text-emerald-700">Rp ${price.toLocaleString('id-ID')}</p>
               </div>
-              <p class="text-xs font-bold text-[#1d1d1f] truncate mt-0.5">${p.name}</p>
-              <p class="text-[11px] font-semibold text-emerald-700">Rp ${price.toLocaleString('id-ID')}</p>
             </div>
             <div class="flex items-center gap-1 flex-shrink-0">
               <button type="button" onclick='openQrModal(${JSON.stringify(String(skuVal))}, ${JSON.stringify(String(p.name || ""))})' title="Buat & Download QR Code" class="px-2 py-1.5 rounded-lg bg-gray-800 hover:bg-black text-white text-[11px] font-semibold inline-flex items-center gap-1">
@@ -364,6 +394,160 @@
         `;
       }).join('');
       if (typeof lucide !== 'undefined') lucide.createIcons();
+    }
+
+    function toggleQrSelection(id, checked) {
+      if (checked) selectedQrIds.add(String(id));
+      else selectedQrIds.delete(String(id));
+      renderAdminList();
+    }
+
+    function toggleSelectAllVisible(checked) {
+      const q = (document.getElementById('admin-search')?.value || '').toLowerCase();
+      const filtered = products.filter(p => `${p.sku || p.id} ${p.name} ${p.category}`.toLowerCase().includes(q));
+      filtered.forEach(p => {
+        if (checked) selectedQrIds.add(String(p.id));
+        else selectedQrIds.delete(String(p.id));
+      });
+      renderAdminList();
+    }
+
+    function selectReadyStockQr() {
+      selectedQrIds.clear();
+      products.forEach(p => {
+        if (Number(p.stock ?? p.Stock ?? 0) > 0) selectedQrIds.add(String(p.id));
+      });
+      renderAdminList();
+      showToast(`${selectedQrIds.size} produk Ready Stock dipilih.`, 'info');
+    }
+
+    function updateBulkQrCount() {
+      const el = document.getElementById('selected-qr-count');
+      if (el) el.textContent = selectedQrIds.size;
+    }
+
+    function buildQrLabelDataUrl(skuCode, prodName) {
+      return new Promise((resolve) => {
+        const tempDiv = document.createElement('div');
+        tempDiv.style.position = 'fixed';
+        tempDiv.style.left = '-9999px';
+        document.body.appendChild(tempDiv);
+
+        new QRCode(tempDiv, {
+          text: skuCode,
+          width: 240,
+          height: 240,
+          colorDark: '#1d1d1f',
+          colorLight: '#ffffff',
+          correctLevel: QRCode.CorrectLevel.H
+        });
+
+        setTimeout(() => {
+          const sourceEl = tempDiv.querySelector('canvas') || tempDiv.querySelector('img');
+          const labelCanvas = document.createElement('canvas');
+          labelCanvas.width = 420;
+          labelCanvas.height = 500;
+          const ctx = labelCanvas.getContext('2d');
+
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, labelCanvas.width, labelCanvas.height);
+          ctx.strokeStyle = '#d1d5db';
+          ctx.lineWidth = 4;
+          ctx.strokeRect(12, 12, labelCanvas.width - 24, labelCanvas.height - 24);
+
+          ctx.fillStyle = '#C62828';
+          ctx.font = 'bold 18px Inter, Arial, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText('MAHADEWA.ID', labelCanvas.width / 2, 48);
+
+          ctx.fillStyle = '#1d1d1f';
+          ctx.font = 'bold 17px Inter, Arial, sans-serif';
+          const title = prodName.length > 44 ? prodName.slice(0, 41) + '...' : prodName;
+          ctx.fillText(title, labelCanvas.width / 2, 80);
+
+          if (sourceEl) ctx.drawImage(sourceEl, (labelCanvas.width - 260) / 2, 105, 260, 260);
+
+          ctx.fillStyle = '#f5f5f7';
+          ctx.fillRect(50, 390, labelCanvas.width - 100, 56);
+          ctx.fillStyle = '#1d1d1f';
+          ctx.font = 'bold 20px monospace';
+          ctx.fillText(`SKU: ${skuCode}`, labelCanvas.width / 2, 425);
+
+          const dataUrl = labelCanvas.toDataURL('image/png');
+          tempDiv.remove();
+          resolve(dataUrl);
+        }, 40);
+      });
+    }
+
+    async function downloadBulkQrZip() {
+      const chosen = products.filter(p => selectedQrIds.has(String(p.id)));
+      if (chosen.length === 0) return showToast('Centang minimal 1 produk terlebih dahulu.', 'error');
+
+      const btn = document.getElementById('btn-bulk-zip');
+      const oldHtml = btn.innerHTML;
+      btn.disabled = true;
+      btn.textContent = `Memproses ${chosen.length} QR...`;
+
+      try {
+        const zip = new JSZip();
+        for (const p of chosen) {
+          const skuCode = String(p.sku || p.SKU || p.id || '').trim();
+          const dataUrl = await buildQrLabelDataUrl(skuCode, p.name || 'Produk');
+          const base64Data = dataUrl.split(',')[1];
+          const safeFile = skuCode.replace(/[^a-zA-Z0-9_-]/g, '_');
+          zip.file(`QR_${safeFile}.png`, base64Data, { base64: true });
+        }
+        const blob = await zip.generateAsync({ type: 'blob' });
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(blob);
+        link.download = `Label_QR_Mahadewa_${chosen.length}_Item.zip`;
+        link.click();
+        showToast(`${chosen.length} label QR berhasil diunduh dalam 1 file ZIP!`, 'success');
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = oldHtml;
+        if (typeof lucide !== 'undefined') lucide.createIcons();
+      }
+    }
+
+    async function printBulkQrSheet() {
+      const chosen = products.filter(p => selectedQrIds.has(String(p.id)));
+      if (chosen.length === 0) return showToast('Centang minimal 1 produk terlebih dahulu.', 'error');
+
+      showToast(`Menyiapkan lembar cetak untuk ${chosen.length} label QR...`, 'info');
+      const imagesHtml = [];
+      for (const p of chosen) {
+        const skuCode = String(p.sku || p.SKU || p.id || '').trim();
+        const dataUrl = await buildQrLabelDataUrl(skuCode, p.name || 'Produk');
+        imagesHtml.push(`<div class="card"><img src="${dataUrl}" /></div>`);
+      }
+
+      const printWin = window.open('', '_blank');
+      if (!printWin) return showToast('Izinkan pop-up browser untuk membuka halaman cetak.', 'error');
+      printWin.document.write(`
+        <!DOCTYPE html>
+        <html>
+        <head>
+          <title>Cetak Label QR SKU — Mahadewa.id</title>
+          <style>
+            body { font-family: sans-serif; margin: 16px; }
+            .toolbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; padding-bottom: 10px; border-bottom: 1px solid #ddd; }
+            .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+            .card img { width: 100%; height: auto; display: block; }
+            @media print { .toolbar { display: none; } body { margin: 0; } }
+          </style>
+        </head>
+        <body>
+          <div class="toolbar">
+            <strong>Lembar Cetak Label QR SKU (${chosen.length} Item)</strong>
+            <button onclick="window.print()" style="padding: 8px 16px; background: #C62828; color: #fff; border: none; border-radius: 8px; font-weight: bold; cursor: pointer;">Print Sekarang</button>
+          </div>
+          <div class="grid">${imagesHtml.join('')}</div>
+        </body>
+        </html>
+      `);
+      printWin.document.close();
     }
 
     async function handleSaveProduct(e) {
