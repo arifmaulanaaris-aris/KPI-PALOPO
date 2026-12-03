@@ -21,33 +21,6 @@
 
   <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
 
-  <!-- Gerbang Login PIN Staf (Melindungi Data Harga) -->
-  <div id="scanner-login-gate" class="fixed inset-0 z-50 bg-[#1d1d1f]/95 backdrop-blur-md flex items-center justify-center p-4">
-    <div class="bg-white rounded-3xl max-w-sm w-full p-7 shadow-2xl border border-gray-200 text-center space-y-5">
-      <div class="w-14 h-14 rounded-2xl bg-red-50 border border-red-200 text-[#C62828] flex items-center justify-center mx-auto">
-        <i data-lucide="scan-barcode" class="w-7 h-7"></i>
-      </div>
-      <div>
-        <span class="text-[11px] font-bold uppercase tracking-widest text-[#C62828]">Mahadewa.id Barcode POS</span>
-        <h1 class="text-xl font-extrabold text-[#1d1d1f] mt-1">Cek Harga & Spek via Barcode</h1>
-        <p class="text-xs text-[#6e6e73] mt-1">Masukkan PIN Staf / Admin untuk mengaktifkan pemindai barcode & harga.</p>
-      </div>
-      <form onsubmit="verifyScannerPin(event)" class="space-y-4">
-        <input type="password" id="scanner-pin-input" required placeholder="Masukkan PIN Staf..."
-          class="w-full px-4 py-3 rounded-2xl bg-[#f5f5f7] border border-gray-300 text-center text-base font-bold tracking-widest focus:outline-none focus:ring-2 focus:ring-[#C62828]" />
-        <p class="text-[11px] text-gray-400">PIN Default Staf: <code class="font-semibold text-gray-600">1234</code></p>
-        <div class="flex gap-2">
-          <a href="user.html" class="w-1/2 py-2.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-[#1d1d1f] text-xs font-semibold flex items-center justify-center">
-            Katalog Publik
-          </a>
-          <button type="submit" class="w-1/2 py-2.5 rounded-xl bg-[#C62828] hover:bg-[#a61c1c] text-white text-xs font-semibold shadow-sm">
-            Buka Scanner
-          </button>
-        </div>
-      </form>
-    </div>
-  </div>
-
   <!-- Header -->
   <header class="sticky top-0 z-40 bg-[#1d1d1f] text-white shadow-md w-full">
     <div class="max-w-4xl mx-auto px-3.5 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2">
@@ -61,14 +34,14 @@
           <span class="hidden sm:inline">Sync (<span id="db-count">0</span>)</span>
         </button>
         <a href="staff.html" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-[11px] sm:text-xs font-semibold">Staf</a>
+        <a href="admin.html" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-[11px] sm:text-xs font-semibold">Admin</a>
         <a href="user.html" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-[11px] sm:text-xs font-semibold">User</a>
-        <button onclick="logoutScanner()" class="px-2.5 py-1.5 rounded-xl bg-[#C62828] hover:bg-[#a61c1c] text-[11px] sm:text-xs font-semibold">Kunci</button>
       </div>
     </div>
   </header>
 
   <!-- Konten Utama -->
-  <main id="scanner-main-content" class="hidden max-w-4xl mx-auto w-full px-3.5 sm:px-6 py-5 sm:py-7 space-y-5 flex-1">
+  <main id="scanner-main-content" class="max-w-4xl mx-auto w-full px-3.5 sm:px-6 py-5 sm:py-7 space-y-5 flex-1">
 
     <!-- Panel Scanner Kamera & Input Barcode USB -->
     <div class="bg-white rounded-3xl p-4 sm:p-6 border border-gray-200 shadow-sm space-y-4">
@@ -79,7 +52,7 @@
         </div>
         <div class="flex items-center gap-2">
           <button type="button" id="btn-toggle-camera" onclick="toggleCameraScanner()"
-            class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#C62828] hover:bg-[#a61c1c] text-white text-xs font-semibold shadow-sm transition">
+            class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#C62828] hover:bg-[#a61c1c] text-white text-xs font-semibold s hadow-sm transition">
             <i data-lucide="camera" class="w-4 h-4"></i>
             <span id="btn-camera-label">Aktifkan Kamera</span>
           </button>
@@ -132,8 +105,6 @@
     // URL Google Apps Script yang sama persis dengan user.html, staff.html, dan admin.html
     const PERMANENT_APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbynSBQ0DYihlIqREK6SB-m-9d1x9bU81Bb5XCRQOFdKtHzffGw4LTw-RrXZ2ijC01Z5UQ/exec';
     let allProducts = [];
-    let staffPin = '1234';
-    let adminPin = '2026';
     let html5QrCode = null;
     let isCameraRunning = false;
     let lastScannedCode = '';
@@ -142,10 +113,8 @@
 
     window.addEventListener('DOMContentLoaded', async () => {
       if (typeof lucide !== 'undefined') lucide.createIcons();
+      document.getElementById('barcode-input').focus();
       await syncDatabase(true);
-      if (sessionStorage.getItem('mahadewa_staff_auth') === '1' || sessionStorage.getItem('mahadewa_admin_auth') === '1') {
-        unlockScannerUI();
-      }
     });
 
     function parseStockNumber(val) {
@@ -166,39 +135,12 @@
         const data = await res.json();
         if (data.status === 'success') {
           if (Array.isArray(data.products)) allProducts = data.products;
-          if (data.staffPin) staffPin = String(data.staffPin).trim();
-          if (data.adminPin) adminPin = String(data.adminPin).trim();
           document.getElementById('db-count').textContent = allProducts.length;
           if (!silent) showToast(`Database tersinkron (${allProducts.length} item SKU).`, 'success');
         }
       } catch (_) {
         if (!silent) showToast('Gagal terhubung ke Google Sheets.', 'error');
       }
-    }
-
-    function verifyScannerPin(e) {
-      e.preventDefault();
-      const entered = document.getElementById('scanner-pin-input').value.trim();
-      if (entered === staffPin || entered === adminPin) {
-        sessionStorage.setItem('mahadewa_staff_auth', '1');
-        unlockScannerUI();
-        showToast('Scanner Barcode siap digunakan!', 'success');
-      } else {
-        showToast('PIN salah! Hubungi Admin.', 'error');
-      }
-    }
-
-    function unlockScannerUI() {
-      document.getElementById('scanner-login-gate').classList.add('hidden');
-      document.getElementById('scanner-main-content').classList.remove('hidden');
-      document.getElementById('barcode-input').focus();
-      if (typeof lucide !== 'undefined') lucide.createIcons();
-    }
-
-    async function logoutScanner() {
-      if (isCameraRunning) await stopCameraScanner();
-      sessionStorage.removeItem('mahadewa_staff_auth');
-      location.reload();
     }
 
     // Efek bunyi beep singkat saat barcode terbaca
