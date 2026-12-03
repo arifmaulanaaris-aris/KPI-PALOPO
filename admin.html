@@ -36,7 +36,7 @@
         <p class="text-[11px] text-gray-400">PIN Default Admin: <code class="font-semibold text-gray-600">2026</code></p>
         <div class="flex gap-2">
           <a href="user.html" class="w-1/2 py-2.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-[#1d1d1f] text-xs font-semibold flex items-center justify-center">Batal</a>
-          <button type="submit" class="w-1/2 py-2.5 rounded-xl bg-[#C62828] hover:bg-[#a61c1c] text-white text-xs font-semibold shadow-sm">Buka Admin</button>
+          <button type="submit" id="btn-verify-admin" class="w-1/2 py-2.5 rounded-xl bg-[#C62828] hover:bg-[#a61c1c] text-white text-xs font-semibold shadow-sm">Buka Admin</button>
         </div>
       </form>
     </div>
@@ -306,8 +306,8 @@
 
     window.addEventListener('DOMContentLoaded', async () => {
       if (typeof lucide !== 'undefined') lucide.createIcons();
+      sessionStorage.removeItem('mahadewa_admin_auth');
       await syncFromGoogleSheets();
-      if (sessionStorage.getItem('mahadewa_admin_auth') === '1') unlockAdminUI();
     });
 
     async function syncFromGoogleSheets() {
@@ -316,7 +316,9 @@
         const data = await res.json();
         if (data.status === 'success') {
           if (Array.isArray(data.products)) products = data.products;
-          if (data.adminPin) adminPin = String(data.adminPin).trim();
+          if (data.adminPin !== undefined && String(data.adminPin).trim() !== '') {
+            adminPin = String(data.adminPin).trim();
+          }
           if (data.geminiApiKey) document.getElementById('set-gemini-key').value = data.geminiApiKey;
           renderAdminList();
           updateCategorySuggestions();
@@ -324,13 +326,44 @@
       } catch (_) {}
     }
 
-    function verifyAdminPin(e) {
+    async function verifyAdminPin(e) {
       e.preventDefault();
-      if (document.getElementById('admin-pin-input').value.trim() === adminPin) {
+      const inputEl = document.getElementById('admin-pin-input');
+      const btnEl = document.getElementById('btn-verify-admin');
+      const entered = inputEl.value.trim();
+      if (!entered) return showToast('Masukkan PIN Admin terlebih dahulu!', 'error');
+
+      btnEl.disabled = true;
+      btnEl.textContent = 'Memeriksa...';
+
+      try {
+        // Selalu ambil PIN Admin terbaru langsung dari Google Sheets sebelum mengizinkan masuk
+        const res = await fetch(`${PERMANENT_APPS_SCRIPT_URL}?t=${Date.now()}`);
+        const data = await res.json();
+        if (data.status === 'success') {
+          if (Array.isArray(data.products)) products = data.products;
+          if (data.adminPin !== undefined && String(data.adminPin).trim() !== '') {
+            adminPin = String(data.adminPin).trim();
+          }
+          if (data.geminiApiKey) document.getElementById('set-gemini-key').value = data.geminiApiKey;
+        }
+      } catch (_) {
+        // Gunakan adminPin terakhir jika offline sementara
+      } finally {
+        btnEl.disabled = false;
+        btnEl.textContent = 'Buka Admin';
+      }
+
+      if (entered === String(adminPin).trim()) {
         sessionStorage.setItem('mahadewa_admin_auth', '1');
+        inputEl.value = '';
         unlockAdminUI();
+        showToast('Akses Admin terverifikasi!', 'success');
       } else {
-        showToast('PIN Admin salah!', 'error');
+        sessionStorage.removeItem('mahadewa_admin_auth');
+        inputEl.value = '';
+        inputEl.focus();
+        showToast('PIN Admin salah! Akses ditolak.', 'error');
       }
     }
 
