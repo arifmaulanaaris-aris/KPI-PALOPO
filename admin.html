@@ -259,8 +259,11 @@
       <div class="lg:col-span-5 bg-white rounded-3xl p-6 shadow-sm border border-gray-200 flex flex-col">
         <div class="flex items-center justify-between border-b border-gray-100 pb-3 mb-2.5 gap-2">
           <h3 class="text-base font-bold">Semua Produk (<span id="catalog-count">0</span>)</h3>
-          <input type="text" id="admin-search" oninput="renderAdminList()" placeholder="Cari SKU / produk..." class="px-3 py-1.5 rounded-xl border border-gray-300 text-xs w-40" />
+          <input type="text" id="admin-search" oninput="handleAdminSearchInput()" placeholder="Cari SKU / produk..." class="px-3 py-1.5 rounded-xl border border-gray-300 text-xs w-40" />
         </div>
+
+        <!-- Tab Filter Kategori (Otomatis dari Data) -->
+        <div id="admin-category-tabs" class="flex items-center gap-1.5 overflow-x-auto pb-2 mb-2.5"></div>
 
         <!-- Bilah Aksi Massal QR Code -->
         <div class="bg-[#f5f5f7] p-2.5 rounded-2xl border border-gray-200 mb-3 space-y-2">
@@ -293,6 +296,13 @@
     let products = [];
     let adminPin = '2026';
     let selectedQrIds = new Set();
+    let selectedAdminCategory = '';
+    let adminSearchTimer = null;
+
+    function handleAdminSearchInput() {
+      clearTimeout(adminSearchTimer);
+      adminSearchTimer = setTimeout(() => renderAdminList(), 150);
+    }
 
     window.addEventListener('DOMContentLoaded', async () => {
       if (typeof lucide !== 'undefined') lucide.createIcons();
@@ -356,12 +366,60 @@
       document.getElementById('cat-suggestions').innerHTML = cats.map(c => `<option value="${c}">`).join('');
     }
 
+    function selectAdminCategory(cat) {
+      selectedAdminCategory = cat;
+      renderAdminList();
+    }
+
+    function getFilteredAdminProducts() {
+      const q = (document.getElementById('admin-search')?.value || '').trim().toLowerCase();
+      const catCounts = {};
+      products.forEach(p => {
+        const c = String(p.category || 'Lainnya').trim();
+        catCounts[c] = (catCounts[c] || 0) + 1;
+      });
+      const categories = Object.keys(catCounts);
+
+      if (!selectedAdminCategory || (!categories.includes(selectedAdminCategory) && selectedAdminCategory !== 'SEMUA')) {
+        selectedAdminCategory = categories[0] || 'SEMUA';
+      }
+
+      const tabsEl = document.getElementById('admin-category-tabs');
+      if (tabsEl) {
+        const tabsHtml = categories.map(c => {
+          const active = selectedAdminCategory === c;
+          return `<button type="button" onclick='selectAdminCategory(${JSON.stringify(c)})'
+            class="px-2.5 py-1.5 rounded-xl text-[11px] font-semibold whitespace-nowrap transition ${active ? 'bg-[#C62828] text-white shadow-xs' : 'bg-[#f5f5f7] text-gray-700 hover:bg-gray-200'}">
+            ${c} (${catCounts[c]})
+          </button>`;
+        }).join('');
+        const allActive = selectedAdminCategory === 'SEMUA';
+        const allTab = `<button type="button" onclick="selectAdminCategory('SEMUA')"
+          class="px-2.5 py-1.5 rounded-xl text-[11px] font-semibold whitespace-nowrap transition ${allActive ? 'bg-[#1d1d1f] text-white shadow-xs' : 'bg-[#f5f5f7] text-gray-700 hover:bg-gray-200'}">
+          Semua (${products.length})
+        </button>`;
+        tabsEl.innerHTML = tabsHtml + allTab;
+      }
+
+      return products.filter(p => {
+        const prodCat = String(p.category || 'Lainnya').trim();
+        const matchCat = q ? true : (selectedAdminCategory === 'SEMUA' || prodCat === selectedAdminCategory);
+        const matchQuery = !q || `${p.sku || ''} ${p.id || ''} ${p.name || ''} ${prodCat}`.toLowerCase().includes(q);
+        return matchCat && matchQuery;
+      });
+    }
+
     function renderAdminList() {
-      const q = (document.getElementById('admin-search')?.value || '').toLowerCase();
-      const filtered = products.filter(p => `${p.sku || p.id} ${p.name} ${p.category}`.toLowerCase().includes(q));
+      const q = (document.getElementById('admin-search')?.value || '').trim();
+      const filtered = getFilteredAdminProducts();
       document.getElementById('catalog-count').textContent = products.length;
       updateBulkQrCount();
-      document.getElementById('admin-product-list').innerHTML = filtered.map(p => {
+
+      const statusBanner = q
+        ? `<div class="text-[11px] text-emerald-800 bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-xl text-center">Hasil pencarian "<strong>${q}</strong>": ditemukan <strong>${filtered.length}</strong> produk di seluruh kategori.</div>`
+        : `<div class="text-[11px] text-gray-600 bg-gray-100 px-3 py-1.5 rounded-xl text-center">Menampilkan kategori <strong>${selectedAdminCategory}</strong> (<strong>${filtered.length}</strong> produk).</div>`;
+
+      document.getElementById('admin-product-list').innerHTML = statusBanner + filtered.map(p => {
         const skuVal = p.sku || p.SKU || p.id || '-';
         const stock = Number(p.stock ?? p.Stock ?? 0);
         const price = Number(p.price ?? p.harga ?? 0);
@@ -374,18 +432,18 @@
               <div class="min-w-0">
                 <div class="flex items-center gap-1.5 flex-wrap">
                   <span class="px-1.5 py-0.5 rounded bg-white border border-gray-300 font-mono text-[10px] font-semibold text-gray-700">${skuVal}</span>
-                  <span class="text-[10px] font-bold uppercase text-[#C62828]">${p.category}</span>
+                  <span class="text-[10px] font-bold uppercase text-[#C62828]">${p.category || ''}</span>
                   <span class="px-1.5 py-0.5 rounded text-[10px] font-bold ${stock > 0 ? 'bg-emerald-100 text-emerald-800' : 'bg-gray-200 text-gray-600'}">
                     Stok: ${stock}
                   </span>
                 </div>
-                <p class="text-xs font-bold text-[#1d1d1f] truncate mt-0.5">${p.name}</p>
+                <p class="text-xs font-bold text-[#1d1d1f] truncate mt-0.5">${p.name || ''}</p>
                 <p class="text-[11px] font-semibold text-emerald-700">Rp ${price.toLocaleString('id-ID')}</p>
               </div>
             </div>
             <div class="flex items-center gap-1 flex-shrink-0">
               <button type="button" onclick='openQrModal(${JSON.stringify(String(skuVal))}, ${JSON.stringify(String(p.name || ""))})' title="Buat & Download QR Code" class="px-2 py-1.5 rounded-lg bg-gray-800 hover:bg-black text-white text-[11px] font-semibold inline-flex items-center gap-1">
-                <i data-lucide="qr-code" class="w-3 h-3"></i> QR
+                <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h-3zM20 14v3h-3M14 20h6"/></svg> QR
               </button>
               <button type="button" onclick="editProduct('${String(p.id).replace(/'/g, "\\'")}')" class="px-2 py-1.5 rounded-lg bg-white hover:bg-gray-100 border border-gray-300 text-[11px] font-semibold">Edit</button>
               <button type="button" onclick="deleteProduct('${String(p.id).replace(/'/g, "\\'")}')" class="px-2 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 border border-red-200 text-[11px] font-semibold text-[#C62828]">Hapus</button>
@@ -393,7 +451,6 @@
           </div>
         `;
       }).join('');
-      if (typeof lucide !== 'undefined') lucide.createIcons();
     }
 
     function toggleQrSelection(id, checked) {
@@ -403,8 +460,7 @@
     }
 
     function toggleSelectAllVisible(checked) {
-      const q = (document.getElementById('admin-search')?.value || '').toLowerCase();
-      const filtered = products.filter(p => `${p.sku || p.id} ${p.name} ${p.category}`.toLowerCase().includes(q));
+      const filtered = getFilteredAdminProducts();
       filtered.forEach(p => {
         if (checked) selectedQrIds.add(String(p.id));
         else selectedQrIds.delete(String(p.id));
